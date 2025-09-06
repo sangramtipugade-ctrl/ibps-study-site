@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>IBPS English Grammar Study</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f4f4f4; }
+    header { background: #222; color: #fff; padding: 10px; text-align: center; }
+    .container { display: flex; }
+    aside { width: 250px; background: #333; color: #fff; min-height: 100vh; padding: 10px; }
+    aside h2 { font-size: 16px; margin-top: 10px; }
+    aside button, aside select, aside input { width: 100%; margin: 5px 0; padding: 6px; }
+    main { flex: 1; padding: 20px; }
+    .question { background: #fff; margin: 10px 0; padding: 15px; border-radius: 6px; }
+    .choices label { display: block; margin: 4px 0; }
+    .muted { color: #666; font-size: 0.9em; }
+    .btn { background: #444; color: #fff; border: none; padding: 6px 10px; cursor: pointer; border-radius: 4px; }
+    .btn:hover { background: #666; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>IBPS English Grammar Study</h1>
+  </header>
+  <div class="container">
+    <aside>
+      <h2>Controls</h2>
+      <button id="loadLocalBtn" class="btn">Quick-load Questions</button>
+      <input type="file" id="fileInput" accept="application/json">
+      <button id="uploadBtn" class="btn">Upload JSON</button>
+      <div id="status" class="muted"></div>
+
+      <h2>Filters</h2>
+      <label>Topic</label>
+      <select id="filterTopic"><option value="all">All</option></select>
+      <label>Source</label>
+      <select id="filterSource"><option value="all">All</option></select>
+      <label>Year</label>
+      <select id="filterYear"><option value="all">All</option></select>
+    </aside>
+    <main>
+      <h2>Question Bank</h2>
+      <div id="bankList"></div>
+    </main>
+  </div>
+
+  <script>
+    let DB = [];
+    const bankList = document.getElementById('bankList');
+    const DB_KEY = 'ibps_db';
+
+    function escapeHtml(str){ return str.replace(/[&<>"']/g, t => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t])); }
+
+    function normalizeDateField(q){
+      if(q.date) return (''+q.date).slice(0,4);
+      if(q.source && /20\d{2}/.test(q.source)){
+        const m = q.source.match(/20\d{2}/); return m?m[0]:'';
+      }
+      return '';
+    }
+
+    function renderBank(){
+      const topic = document.getElementById('filterTopic').value;
+      const source = document.getElementById('filterSource').value;
+      const year = document.getElementById('filterYear').value;
+      bankList.innerHTML = '';
+      let list = DB.filter(q=> topic==='all' ? true : q.topic===topic);
+      if(source !== 'all') list = list.filter(q=> (q.source||'') === source);
+      if(year !== 'all') list = list.filter(q=> normalizeDateField(q) === year);
+      if(!list.length){ bankList.innerHTML = '<div class="muted">No questions.</div>'; return; }
+      list.forEach(q=>{
+        const d = document.createElement('div'); d.className='question';
+        let html = `<div><strong>${q.id||''}</strong> <span class="muted">(${q.topic||''} — ${q.type||''})</span></div>`;
+        html += `<div style="margin-top:6px">${escapeHtml(q.question||'')}</div>`;
+        if(q.options){ html += '<div class="choices">'+q.options.map(opt=>`<label><input type="radio" disabled/> ${escapeHtml(opt)}</label>`).join('')+'</div>'; }
+        html += `<div class="muted" style="margin-top:6px">EN: ${escapeHtml(q.explanation_en||'')}</div>`;
+        html += `<div class="muted" style="margin-top:6px">MR: ${escapeHtml(q.explanation_mr||'')}</div>`;
+        html += `<div class="muted" style="margin-top:6px">Source: ${escapeHtml(q.source||'')} ${q.date? ' • Date: '+escapeHtml(q.date):''}</div>`;
+        d.innerHTML = html; bankList.appendChild(d);
+      });
+    }
+
+    function refreshFilters(){
+      const topics = new Set(); const sources = new Set(); const years = new Set();
+      DB.forEach(q=>{ if(q.topic) topics.add(q.topic); if(q.source) sources.add(q.source); const y=normalizeDateField(q); if(y) years.add(y); });
+      const topicSel=document.getElementById('filterTopic'); topicSel.innerHTML='<option value="all">All</option>'; topics.forEach(t=>{ const o=document.createElement('option');o.value=t;o.textContent=t;topicSel.appendChild(o); });
+      const srcSel=document.getElementById('filterSource'); srcSel.innerHTML='<option value="all">All</option>'; sources.forEach(s=>{ const o=document.createElement('option');o.value=s;o.textContent=s;srcSel.appendChild(o); });
+      const yrSel=document.getElementById('filterYear'); yrSel.innerHTML='<option value="all">All</option>'; years.forEach(y=>{ const o=document.createElement('option');o.value=y;o.textContent=y;yrSel.appendChild(o); });
+    }
+
+    async function loadLocal(){
+      try{
+        const resp = await fetch('ibps_2000_questions_mixed.json');
+        const data = await resp.json();
+        DB = data;
+        localStorage.setItem(DB_KEY, JSON.stringify(DB));
+        document.getElementById('status').textContent = `Loaded ${DB.length} questions.`;
+        refreshFilters(); renderBank();
+      }catch(e){ document.getElementById('status').textContent = 'Local load failed.'; }
+    }
+
+    async function readFile(file){
+      return new Promise((res,rej)=>{
+        const r=new FileReader();
+        r.onload=()=>{ try{res(JSON.parse(r.result));}catch(e){rej(e);} };
+        r.onerror=()=>rej(r.error);
+        r.readAsText(file);
+      });
+    }
+
+    document.getElementById('loadLocalBtn').onclick = loadLocal;
+    document.getElementById('uploadBtn').onclick = async ()=>{
+      const fi=document.getElementById('fileInput');
+      if(!fi.files.length) return;
+      try{
+        const data=await readFile(fi.files[0]);
+        DB=data; localStorage.setItem(DB_KEY, JSON.stringify(DB));
+        document.getElementById('status').textContent=`Loaded ${DB.length} questions.`;
+        refreshFilters(); renderBank();
+      }catch(e){ document.getElementById('status').textContent='Import failed.'; }
+    };
+
+    document.addEventListener('change', e=>{
+      if(['filterTopic','filterSource','filterYear'].includes(e.target.id)) renderBank();
+    });
+
+    // load DB from localStorage if available
+    const saved=localStorage.getItem(DB_KEY); if(saved){ DB=JSON.parse(saved); refreshFilters(); renderBank(); }
+  </script>
+</body>
+</html>
